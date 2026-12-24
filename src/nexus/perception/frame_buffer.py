@@ -1,34 +1,34 @@
-"""A bounded, latest-frame-wins async buffer."""
-
 import asyncio
 
-from nexus.perception.models import ScreenFrame
+from .models import ScreenFrame
 
 
 class LatestFrameBuffer:
-    """Single-slot buffer: publishing replaces any frame not yet consumed."""
+    """A single-slot mailbox: producers replace stale unread frames."""
 
-    def __init__(self) -> None:
+    def __init__(self):
         self._frame: ScreenFrame | None = None
-        self._ready = asyncio.Event()
+        self._latest: ScreenFrame | None = None
+        self._event = asyncio.Event()
         self.replaced = 0
 
-    async def publish(self, frame: ScreenFrame) -> None:
+    def publish(self, frame: ScreenFrame) -> None:
         if self._frame is not None:
             self.replaced += 1
         self._frame = frame
-        self._ready.set()
+        self._latest = frame
+        self._event.set()
 
     async def get(self) -> ScreenFrame:
-        await self._ready.wait()
-        # No await between reading and clearing: atomic with respect to this event loop.
-        frame = self._frame
-        self._frame = None
-        self._ready.clear()
-        if frame is None:  # Defensive; should not occur on a single asyncio loop.
-            return await self.get()
-        return frame
+        while self._frame is None and self._latest is None:
+            await self._event.wait()
+        if self._frame is not None:
+            frame = self._frame
+            self._frame = None
+            self._event.clear()
+            return frame
+        return self._latest
 
     @property
-    def has_frame(self) -> bool:
-        return self._frame is not None
+    def latest(self) -> ScreenFrame | None:
+        return self._latest

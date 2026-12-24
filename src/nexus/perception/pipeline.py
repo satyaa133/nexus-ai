@@ -1,66 +1,55 @@
-"""Async screen-perception pipeline."""
+from __future__ import annotations
 
 import asyncio
 import time
+from dataclasses import dataclass
 
-from nexus.config import Settings
-from nexus.perception.change_detector import ChangeDetector
-from nexus.perception.frame_buffer import LatestFrameBuffer
-from nexus.perception.models import PerceptionStats, ScreenFrame
-from nexus.perception.screen_capture import ScreenCapture
+from .change_detector import ChangeDetector
+from .frame_buffer import LatestFrameBuffer
+from .models import ScreenFrame
+from .screen_capture import ScreenCapture
 
 
-class PerceptionPipeline:
-    def __init__(self, config: Settings) -> None:
-        config.validate()
-        self.config = config
-        self.buffer = LatestFrameBuffer()
-        self.capture = ScreenCapture(config.monitor_index, config.capture_fps)
+@dataclass
+class PerceptionMetrics:
+    captured: int = 0
+    changed: int = 0
+    published: int = 0
+    capture_ms: float = 0.0
+    fps: float = 0.0
+    last_change_score: float = 0.0
+
+
+class ScreenPipeline:
+    def __init__(self, settings, buffer: LatestFrameBuffer):
+        self.settings, self.buffer = settings, buffer
         self.detector = ChangeDetector(
-            config.change_threshold, config.min_change_ratio, config.downscale_width
+            settings.change_threshold, settings.min_change_ratio, settings.downscale_width
         )
-        self.captured = 0
-        self.changed = 0
-        self.published = 0
-        self.last_capture_ms = 0.0
-        self.last_change_score = 0.0
-        self.started_at = time.perf_counter()
-        self._stop = asyncio.Event()
+        self.metrics = PerceptionMetrics()
+        self.running = False
+        self._seq = 0
 
-    async def run(self) -> None:
-        async for frame, capture_ms in self.capture.frames():
-            if self._stop.is_set():
-                break
-            self.captured += 1
-            self.last_capture_ms = capture_ms
-            is_changed, score = await asyncio.to_thread(
-                self.detector.changed, frame.image_rgb
-            )
-            self.last_change_score = score
-            if is_changed:
-                changed_frame = ScreenFrame(
-                    sequence=frame.sequence,
-                    captured_at=frame.captured_at,
-                    width=frame.width,
-                    height=frame.height,
-                    image_rgb=frame.image_rgb,
-                    change_score=score,
-                )
-                await self.buffer.publish(changed_frame)
-                self.changed += 1
-                self.published += 1
+    async def run(self):
+        self.running = True
+        interval = 1.0 / self.settings.capture_fps
+        start = time.perf_counter()
+        with ScreenCapture(self.settings.monitor_index) as capture:
+            while self.running:
+                tick = time.perf_counter()
+                frame, captured_at = await asyncio.to_thread(capture.grab)
+                self.metrics.capture_ms = (time.perf_counter() - tick) * 1000
+                self.metrics.captured += 1
+                self._seq += 1
+                changed, score = self.detector.changed(frame)
+                self.metrics.last_change_score = score
+                if changed:
+                    self.metrics.changed += 1
+                    self.buffer.publish(ScreenFrame(frame, captured_at, self._seq, score))
+                    self.metrics.published += 1
+                elapsed = time.perf_counter() - tick
+                self.metrics.fps = self.metrics.captured / max(0.001, time.perf_counter() - start)
+                await asyncio.sleep(max(0.0, interval - elapsed))
 
-    def stop(self) -> None:
-        self._stop.set()
-
-    def stats(self) -> PerceptionStats:
-        elapsed = max(time.perf_counter() - self.started_at, 1e-9)
-        return PerceptionStats(
-            captured=self.captured,
-            changed=self.changed,
-            published=self.published,
-            replaced=self.buffer.replaced,
-            capture_fps=self.captured / elapsed,
-            last_capture_ms=self.last_capture_ms,
-            last_change_score=self.last_change_score,
-        )
+    def stop(self):
+        self.running = False

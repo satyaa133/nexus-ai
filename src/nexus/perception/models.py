@@ -1,29 +1,16 @@
-"""Typed data structures shared by the perception pipeline."""
-
+import time
 from dataclasses import dataclass
 
 import numpy as np
-from numpy.typing import NDArray
-
-Image = NDArray[np.uint8]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class ScreenFrame:
-    sequence: int
+    image: np.ndarray
     captured_at: float
-    width: int
-    height: int
-    image_rgb: Image
+    sequence: int
     change_score: float = 0.0
 
-
-@dataclass(frozen=True, slots=True)
-class PerceptionStats:
-    captured: int
-    changed: int
-    published: int
-    replaced: int
-    capture_fps: float
-    last_capture_ms: float
-    last_change_score: float
+    @property
+    def age_ms(self) -> float:
+        return max(0.0, (time.perf_counter() - self.captured_at) * 1000)

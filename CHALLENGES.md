@@ -1,37 +1,45 @@
-# Challenges and solutions
+# Engineering challenges and solutions
 
-This file is a factual engineering log template. Update it with the issues actually encountered on your machine before submitting it; do not present hypothetical issues as personal experiences.
+This document records the design challenges addressed in the prototype. Replace or extend it with issues observed during real cross-platform testing.
 
-## Implemented design decisions
+## 1. Screen capture can outpace inference
 
-### Back pressure from a faster screen stream
+**Challenge:** A FIFO screenshot queue grows stale when the desktop produces frames faster than a remote model can process them.
 
-**Problem:** A screen can produce frames faster than a model can consume them. A FIFO queue can accumulate old screenshots and make decisions stale.
+**Solution:** Use a one-slot latest-frame mailbox. Publishing a new frame replaces an unread frame, bounding memory and favoring current UI state. Count replacements for diagnostics.
 
-**Solution:** Use a single-slot latest-frame buffer. Publishing a new frame replaces an unread frame. The replacement counter makes this behavior observable.
+## 2. Blocking capture and model SDK calls
 
-### Cross-platform capture differences
+**Challenge:** Synchronous screen capture, speech transcription, or model calls can stall the asyncio event loop and delay microphone/capture workers.
 
-**Problem:** Screen capture APIs and permissions differ across operating systems.
+**Solution:** Run blocking capture and Gemini SDK calls through `asyncio.to_thread`. The microphone callback only copies data and schedules a bounded queue insertion.
 
-**Solution:** Use MSS behind a small capture adapter and document platform-specific permission and compositor limitations. The application does not assume macOS-only APIs.
+## 3. Microphone overload and silence segmentation
 
-### Blocking capture and image processing
+**Challenge:** Continuous audio can accumulate when transcription takes longer than the spoken utterance interval; a fixed energy threshold may also vary by microphone.
 
-**Problem:** Synchronous capture and image comparison can block the asyncio event loop.
+**Solution:** Use a bounded audio queue with oldest-chunk dropping and a configurable RMS VAD with trailing-silence segmentation. Thresholds remain tunable; this is not a production-grade neural VAD.
 
-**Solution:** Run capture and OpenCV comparison through `asyncio.to_thread`.
+## 4. Instructions can change during inference
 
-### Avoiding unnecessary inference work
+**Challenge:** A user may issue a correction while Gemini is still generating an action plan for the earlier instruction.
 
-**Problem:** Sending every screen frame to a model wastes inference capacity when the screen is unchanged.
+**Solution:** Increment an intent version for each instruction. Before executing a model result, compare its captured version with the current version and discard stale results.
 
-**Solution:** Downscale frames and perform local grayscale difference detection. Only materially changed frames are published.
+## 5. Model output is untrusted
 
-## Machine-specific issues encountered
+**Challenge:** Model-generated JSON may be malformed, contain unsupported operations, or include invalid coordinates/keys/text.
 
-Add exact error messages, OS/Python versions, root causes, and verified fixes here after testing on your machine.
+**Solution:** Parse into a constrained action schema, enforce a maximum action count, allowlist key names, bound text length, and validate coordinate shape/range. Keep execution disabled by default.
 
-- Issue 1: [fill in]
-- Issue 2: [fill in]
-- Issue 3: [fill in]
+## 6. Cross-platform permissions differ
+
+**Challenge:** Screen and input access differ across macOS, Windows, X11, and Wayland.
+
+**Solution:** Use MSS for capture and PyAutoGUI for optional basic control, document OS-specific permissions, and avoid claiming that every compositor exposes identical capabilities. Test on each target OS before submission.
+
+## 7. Honest latency claims
+
+**Challenge:** Remote inference latency is variable and cannot be guaranteed below one second by local concurrency alone.
+
+**Solution:** Instrument local and remote stages separately and provide a repeatable baseline-vs-concurrent protocol. Do not claim a target is achieved until real measurements support it.

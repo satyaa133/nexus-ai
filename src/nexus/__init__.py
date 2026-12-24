@@ -1,3 +1,3 @@
-"""NEXUS AI: cross-platform computer-use agent foundation."""
+"""NEXUS AI desktop agent."""
 
-__version__ = "0.2.0"
+__version__ = "1.0.0"

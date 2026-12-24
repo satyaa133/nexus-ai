@@ -1,38 +1,62 @@
 # Benchmarks
 
-## Current status
+## Reporting policy
 
-No end-to-end agent latency benchmark is claimed in Phase 1 because voice input, Gemini inference, and computer-action execution are not implemented yet.
+Do not publish invented latency numbers. The repository includes instrumentation and a small mailbox benchmark, but actual end-to-end results must be collected on the target computer with a configured Gemini API key and the intended model.
 
-The running CLI reports live local perception metrics:
+## Metrics to record
 
-- Captured frame count.
-- Changed frame count.
-- Published frame count.
-- Replaced unread frame count.
-- Observed capture FPS.
-- Most recent screen-capture duration.
-- Most recent mean pixel-difference score.
+- Capture FPS and capture duration.
+- Screen change detection time.
+- Frame age when inference begins.
+- Speech utterance duration and transcription latency.
+- Gemini multimodal inference latency.
+- Validation and execution latency.
+- End-to-end latency: final speech sample / submitted instruction to action completion.
+- P50, P95, P99, median, and sample count.
+- Frames captured, published, replaced, and consumed.
+- CPU, memory, OS, Python version, network conditions, Gemini model.
 
-## Reproducible local procedure
+## Traditional vs concurrent experiment
 
-1. Install the project using the README instructions.
-2. Close sensitive windows and grant desktop capture permission.
-3. Run `nexus --duration 60`.
-4. During the run, leave the desktop idle for 15 seconds, scroll a page for 15 seconds, switch windows for 15 seconds, and leave it idle for the remaining 15 seconds.
-5. Record the final dashboard values, OS version, CPU, display resolution, configured FPS, and monitor index.
-6. Repeat three times and report median observed FPS and capture time.
+Use the same computer, screen task, model, prompt, resolution, and instruction set. Run at least 30 trials per mode after 5 warm-up trials. Alternate mode order to reduce network/time bias.
 
-## Comparison methodology for later phases
+**Traditional baseline:** capture a screenshot, wait for the model response, validate, execute, then capture the next screenshot. Do not start a new perception cycle while inference is pending.
 
-The traditional baseline will execute capture -> inference -> action sequentially. The concurrent version will run observe, listen, infer, and execute workers independently with latest-frame-wins back pressure. Both modes must use the same model, prompt, task set, machine, network, and model settings.
+**Concurrent mode:** screen observation and microphone listening continue while inference is running; use the latest-frame mailbox; invalidate outputs if the instruction version changes.
 
-Report P50, P95, and P99 end-to-end latency, voice-to-action latency, screen-to-action latency, model time, capture time, dropped/replaced frames, action success rate, and CPU/memory use. Do not compare only average latency or mix local and network/model latency.
+Measure from the same event boundary in both modes. Report model/network latency separately from local pipeline overhead. Include failed requests and timeouts rather than silently excluding them.
 
-## Results table
+## Local mailbox microbenchmark
 
-Populate this table only with measurements from actual runs.
+```bash
+python scripts/benchmark.py
+```
 
-| Run | OS / hardware | Requested FPS | Observed FPS | Capture ms | Notes |
-|---|---|---:|---:|---:|---|
-| Not measured | — | — | — | — | Fill after running on target machines. |
+This only compares the freshness/replace behavior of a latest-wins mailbox under a simulated slow consumer. It is not a Gemini benchmark and must not be represented as end-to-end performance.
+
+## Results template
+
+| Metric | Sequential baseline | Concurrent NEXUS |
+|---|---:|---:|
+| P50 end-to-end latency (ms) | TBD | TBD |
+| P95 end-to-end latency (ms) | TBD | TBD |
+| P99 end-to-end latency (ms) | TBD | TBD |
+| Mean model latency (ms) | TBD | TBD |
+| Mean local overhead (ms) | TBD | TBD |
+| Frames replaced | N/A | TBD |
+| Successful action rate (%) | TBD | TBD |
+| Trials | TBD | TBD |
+
+## Environment template
+
+- Date/time:
+- OS/version:
+- CPU/RAM:
+- Python version:
+- Gemini model:
+- Network type/latency:
+- Screen resolution / monitors:
+- Capture FPS setting:
+- Trial count:
+- Notes / errors:
